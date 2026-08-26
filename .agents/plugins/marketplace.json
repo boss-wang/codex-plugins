@@ -1,7 +1,7 @@
 {
-  "name": "chao-plugins",
+  "name": "personal",
   "interface": {
-    "displayName": "Chao Plugins"
+    "displayName": "Personal"
   },
   "plugins": [
     {
