@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "task-complete-notifier-ui": {
+      "command": "./scripts/launch_settings_mcp",
+      "args": [],
+      "cwd": ".",
+      "env_vars": [
+        "HOME",
+        "PATH",
+        "PLUGIN_DATA",
+        "TASK_COMPLETE_NOTIFIER_CONFIG_DIR",
+        "TASK_COMPLETE_NOTIFIER_DATA_DIR",
+        "TASK_COMPLETE_NOTIFIER_AFINFO",
+        "TASK_COMPLETE_NOTIFIER_PLAYER",
+        "TASK_COMPLETE_NOTIFIER_SYNC_PLAYBACK"
+      ],
+      "startup_timeout_sec": 10,
+      "tool_timeout_sec": 45
+    }
+  }
+}

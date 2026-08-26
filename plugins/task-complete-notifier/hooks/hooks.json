@@ -1,0 +1,51 @@
+{
+  "description": "Track Codex turn state and play a scenario-specific macOS notification sound.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$PLUGIN_ROOT/skills/task-complete-notifier/scripts/notifier.py\" hook-user-prompt",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$PLUGIN_ROOT/skills/task-complete-notifier/scripts/notifier.py\" hook-tool-use",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$PLUGIN_ROOT/skills/task-complete-notifier/scripts/notifier.py\" hook-permission",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$PLUGIN_ROOT/skills/task-complete-notifier/scripts/notifier.py\" hook-stop",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

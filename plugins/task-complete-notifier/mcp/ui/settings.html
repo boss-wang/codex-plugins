@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>任务完成提示音</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#ffffff, #202123);
+        --surface: light-dark(#f7f7f8, #2b2c2f);
+        --border: light-dark(#dedede, #45464a);
+        --text: light-dark(#202123, #f4f4f5);
+        --muted: light-dark(#666a73, #b8bac1);
+        --accent: light-dark(#0d7c66, #5ad4b3);
+        --danger: light-dark(#b42318, #ff8a80);
+        --focus: #0b79d0;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 14px;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      h1 { margin: 0; font-size: 18px; line-height: 1.3; }
+      .subtitle { margin: 4px 0 14px; color: var(--muted); }
+      .sound-list { display: grid; gap: 10px; }
+      .sound-row {
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+      }
+      .preference {
+        margin-top: 12px;
+        padding: 12px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+      }
+      .preference label {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-weight: 650;
+        cursor: pointer;
+      }
+      .preference input { width: 18px; height: 18px; accent-color: var(--accent); }
+      .preference p { margin: 5px 0 0 27px; color: var(--muted); }
+      .row-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .sound-title { font-weight: 650; }
+      .sound-meta { margin-top: 2px; color: var(--muted); overflow-wrap: anywhere; }
+      .badge {
+        flex: 0 0 auto;
+        padding: 2px 8px;
+        border-radius: 999px;
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        font-size: 12px;
+      }
+      .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+      button {
+        min-height: 34px;
+        padding: 6px 11px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--text);
+        background: var(--bg);
+        font: inherit;
+        cursor: pointer;
+      }
+      button.primary { color: #fff; border-color: #0d7c66; background: #0d7c66; }
+      button.danger { color: var(--danger); }
+      button:hover:not(:disabled) { filter: brightness(0.96); }
+      button:focus-visible { outline: 3px solid color-mix(in srgb, var(--focus) 35%, transparent); outline-offset: 2px; }
+      button:disabled { cursor: not-allowed; opacity: 0.48; }
+      .footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+      .status {
+        min-height: 24px;
+        margin-top: 10px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        color: var(--muted);
+        background: var(--surface);
+      }
+      .status.error { color: var(--danger); }
+      #retry-load { margin-top: 8px; }
+      .confirm {
+        display: none;
+        margin-top: 10px;
+        padding: 10px;
+        border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+        border-radius: 10px;
+      }
+      .confirm.visible { display: block; }
+      .confirm p { margin: 0 0 8px; }
+      .progress { width: 100%; height: 5px; margin-top: 8px; accent-color: var(--accent); }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <main aria-labelledby="title">
+      <h1 id="title">任务完成提示音</h1>
+      <p class="subtitle">分别设置等待操作、回答结束和任务完成时播放的声音。文件只在本机处理。</p>
+      <section id="sound-list" class="sound-list" aria-label="提示音场景"></section>
+      <section class="preference" aria-labelledby="terminal-permission-title">
+        <label for="terminal-permission-alert">
+          <input id="terminal-permission-alert" type="checkbox" />
+          <span id="terminal-permission-title">终端命令需要授权时提醒</span>
+        </label>
+        <p>默认关闭。普通终端命令不会播放等待提示音；开启后，仅在命令确实需要你授权时提醒。</p>
+      </section>
+      <div class="footer">
+        <button id="test-all" type="button">依次试听三种提示音</button>
+        <button id="reset-all" class="danger" type="button">恢复全部默认</button>
+      </div>
+      <progress id="progress" class="progress" max="100" value="0" hidden></progress>
+      <div id="confirm" class="confirm" role="group" aria-label="确认恢复默认">
+        <p id="confirm-message"></p>
+        <div class="actions">
+          <button id="confirm-yes" class="danger" type="button">确认恢复</button>
+          <button id="confirm-no" type="button">取消</button>
+        </div>
+      </div>
+      <div id="status" class="status" role="status" aria-live="polite">正在读取当前设置…</div>
+      <button id="retry-load" type="button" hidden>重新加载设置</button>
+    </main>
+
+    <script>
+      (() => {
+        const toolNames = {
+          begin: "begin_local_audio_upload",
+          append: "append_local_audio_chunk",
+          commit: "commit_local_audio_upload",
+          cancel: "cancel_local_audio_upload",
+          preview: "preview_notification_sound",
+          reset: "reset_notification_sound",
+          preferences: "update_notification_preferences",
+          status: "get_notification_sound_settings",
+        };
+        const list = document.getElementById("sound-list");
+        const status = document.getElementById("status");
+        const progress = document.getElementById("progress");
+        const confirmBox = document.getElementById("confirm");
+        const confirmMessage = document.getElementById("confirm-message");
+        const confirmYes = document.getElementById("confirm-yes");
+        const confirmNo = document.getElementById("confirm-no");
+        const testAll = document.getElementById("test-all");
+        const resetAll = document.getElementById("reset-all");
+        const terminalPermissionAlert = document.getElementById("terminal-permission-alert");
+        const retryLoad = document.getElementById("retry-load");
+        const pendingRequests = new Map();
+        let nextRequestId = 1;
+        let snapshot = null;
+        let busy = false;
+        let pendingConfirmation = null;
+
+        function request(method, params, timeoutMs = 45_000) {
+          const id = nextRequestId++;
+          window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+          return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              pendingRequests.delete(id);
+              reject(new Error("操作等待超时，请重试。"));
+            }, timeoutMs);
+            pendingRequests.set(id, {
+              resolve: (value) => { clearTimeout(timer); resolve(value); },
+              reject: (error) => { clearTimeout(timer); reject(error); },
+            });
+          });
+        }
+
+        async function callTool(name, arguments_) {
+          const result = await request("tools/call", { name, arguments: arguments_ });
+          if (result?.isError) {
+            throw new Error(result?.content?.[0]?.text || "操作失败，请重试。");
+          }
+          return result?.structuredContent || result;
+        }
+
+        function messageFrom(error) {
+          if (typeof error === "string") return error;
+          return error?.message || error?.data?.message || "操作失败，请重试。";
+        }
+
+        function setStatus(message, isError = false) {
+          status.textContent = message;
+          status.classList.toggle("error", isError);
+        }
+
+        function setBusy(nextBusy) {
+          busy = nextBusy;
+          document.querySelectorAll("button, input").forEach((control) => {
+            control.disabled = nextBusy || control.dataset.unavailable === "true";
+          });
+          if (!nextBusy) render(snapshot);
+        }
+
+        function formatDuration(value) {
+          return typeof value === "number" ? `${value.toFixed(1)} 秒` : "时长未知";
+        }
+
+        function render(nextSnapshot) {
+          if (!nextSnapshot?.settings) return;
+          snapshot = nextSnapshot;
+          terminalPermissionAlert.checked = Boolean(snapshot.preferences?.notify_terminal_permissions);
+          list.replaceChildren();
+          for (const item of snapshot.settings) {
+            const row = document.createElement("article");
+            row.className = "sound-row";
+            const head = document.createElement("div");
+            head.className = "row-head";
+            const details = document.createElement("div");
+            const title = document.createElement("div");
+            title.className = "sound-title";
+            title.textContent = item.label;
+            const meta = document.createElement("div");
+            meta.className = "sound-meta";
+            meta.textContent = `${item.file_name} · ${formatDuration(item.duration_seconds)}`;
+            details.append(title, meta);
+            const badge = document.createElement("span");
+            badge.className = "badge";
+            badge.textContent = item.source === "custom" ? "自定义" : "内置默认";
+            head.append(details, badge);
+
+            const actions = document.createElement("div");
+            actions.className = "actions";
+            const select = document.createElement("button");
+            select.type = "button";
+            select.className = "primary";
+            select.textContent = "选择音频";
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = "audio/*,.aiff,.aif,.wav,.mp3,.m4a,.caf,.aac";
+            input.hidden = true;
+            input.setAttribute("aria-label", `选择${item.label}提示音`);
+            select.addEventListener("click", () => input.click());
+            input.addEventListener("change", () => {
+              const file = input.files?.[0];
+              input.value = "";
+              if (file) void transferLocalFile(item.category, file);
+            });
+
+            const preview = document.createElement("button");
+            preview.type = "button";
+            preview.textContent = "试听";
+            preview.addEventListener("click", () => void previewSound(item.category));
+
+            const reset = document.createElement("button");
+            reset.type = "button";
+            reset.className = "danger";
+            reset.textContent = "恢复默认";
+            reset.dataset.unavailable = String(item.source !== "custom");
+            reset.disabled = busy || item.source !== "custom";
+            reset.addEventListener("click", () => askReset(item.category, item.label));
+            actions.append(select, input, preview, reset);
+            row.append(head, actions);
+            list.append(row);
+          }
+          testAll.disabled = busy;
+          resetAll.disabled = busy || !snapshot.settings.some((item) => item.source === "custom");
+          resetAll.dataset.unavailable = String(!snapshot.settings.some((item) => item.source === "custom"));
+        }
+
+        function compatibilityToolOutput() {
+          const output = window.openai?.toolOutput;
+          const candidate = output?.structuredContent || output;
+          return candidate?.settings ? candidate : null;
+        }
+
+        async function loadCurrentSettings() {
+          retryLoad.hidden = true;
+          const compatibleSnapshot = compatibilityToolOutput();
+          if (compatibleSnapshot) {
+            render(compatibleSnapshot);
+            setStatus("当前设置已加载，正在检查最新状态…");
+          }
+
+          const hadSnapshot = Boolean(snapshot?.settings);
+          if (!hadSnapshot) {
+            setBusy(true);
+            setStatus("正在读取当前设置…");
+          }
+          try {
+            const current = await callTool(toolNames.status, {});
+            render(current);
+            setStatus("当前设置已加载。");
+          } catch (error) {
+            if (!snapshot?.settings) {
+              setStatus(`读取设置失败：${messageFrom(error)}`, true);
+            } else {
+              setStatus("已显示最近设置；暂时无法检查最新状态。", true);
+            }
+            retryLoad.hidden = false;
+          } finally {
+            if (!hadSnapshot) setBusy(false);
+            if (!snapshot?.settings) retryLoad.hidden = false;
+          }
+        }
+
+        function bytesToBase64(arrayBuffer) {
+          const bytes = new Uint8Array(arrayBuffer);
+          let binary = "";
+          for (let index = 0; index < bytes.length; index += 0x8000) {
+            binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+          }
+          return btoa(binary);
+        }
+
+        async function transferLocalFile(category, file) {
+          const maximum = snapshot?.limits?.max_file_bytes || 32 * 1024 * 1024;
+          if (!file.size || file.size > maximum) {
+            setStatus(`文件必须小于或等于 ${Math.round(maximum / 1024 / 1024)} MiB。`, true);
+            return;
+          }
+          setBusy(true);
+          progress.hidden = false;
+          progress.value = 0;
+          let uploadId = null;
+          try {
+            setStatus("正在准备本地音频…");
+            const started = await callTool(toolNames.begin, {
+              category,
+              file_name: file.name,
+              total_bytes: file.size,
+            });
+            uploadId = started.upload_id;
+            const chunkBytes = started.chunk_bytes;
+            let offset = 0;
+            while (offset < file.size) {
+              const end = Math.min(offset + chunkBytes, file.size);
+              const data = bytesToBase64(await file.slice(offset, end).arrayBuffer());
+              const appended = await callTool(toolNames.append, {
+                upload_id: uploadId,
+                offset,
+                data_base64: data,
+              });
+              offset = appended.next_offset;
+              progress.value = Math.round((offset / file.size) * 100);
+              setStatus(`正在传输音频… ${progress.value}%`);
+            }
+            setStatus("正在校验并保存音频…");
+            const committed = await callTool(toolNames.commit, { upload_id: uploadId });
+            uploadId = null;
+            render(committed);
+            setStatus(committed.message || "提示音已保存并试听。");
+          } catch (error) {
+            if (uploadId) {
+              await callTool(toolNames.cancel, { upload_id: uploadId }).catch(() => {});
+            }
+            setStatus(messageFrom(error), true);
+          } finally {
+            progress.hidden = true;
+            setBusy(false);
+          }
+        }
+
+        async function previewSound(target) {
+          setBusy(true);
+          try {
+            setStatus(target === "all" ? "正在依次试听三种提示音…" : "正在试听提示音…");
+            const result = await callTool(toolNames.preview, { target });
+            render(result);
+            setStatus(result.message || "试听完成。");
+          } catch (error) {
+            setStatus(messageFrom(error), true);
+          } finally {
+            setBusy(false);
+          }
+        }
+
+        async function updatePreferences() {
+          const notifyTerminalPermissions = terminalPermissionAlert.checked;
+          setBusy(true);
+          try {
+            setStatus("正在保存提醒设置…");
+            const result = await callTool(toolNames.preferences, {
+              notify_terminal_permissions: notifyTerminalPermissions,
+            });
+            render(result);
+            setStatus(result.message || "提醒设置已保存。");
+          } catch (error) {
+            render(snapshot);
+            setStatus(messageFrom(error), true);
+          } finally {
+            setBusy(false);
+          }
+        }
+
+        function askReset(target, label = "全部提示音") {
+          pendingConfirmation = target;
+          confirmMessage.textContent = target === "all"
+            ? "确定恢复三类内置默认提示音吗？现有自定义文件会被删除。"
+            : `确定恢复“${label}”的内置默认提示音吗？现有自定义文件会被删除。`;
+          confirmBox.classList.add("visible");
+          confirmYes.focus();
+        }
+
+        function closeConfirmation() {
+          pendingConfirmation = null;
+          confirmBox.classList.remove("visible");
+        }
+
+        async function confirmReset() {
+          const target = pendingConfirmation;
+          if (!target) return;
+          closeConfirmation();
+          setBusy(true);
+          try {
+            setStatus("正在恢复内置默认提示音…");
+            const result = await callTool(toolNames.reset, { target });
+            render(result);
+            setStatus(result.message || "已恢复内置默认提示音。");
+          } catch (error) {
+            setStatus(messageFrom(error), true);
+          } finally {
+            setBusy(false);
+          }
+        }
+
+        window.addEventListener("message", (event) => {
+          if (event.source !== window.parent) return;
+          const message = event.data;
+          if (!message || message.jsonrpc !== "2.0") return;
+          if (message.id !== undefined && pendingRequests.has(message.id)) {
+            const pending = pendingRequests.get(message.id);
+            pendingRequests.delete(message.id);
+            if (message.error) pending.reject(message.error);
+            else pending.resolve(message.result);
+            return;
+          }
+          if (message.method === "ui/notifications/tool-result") {
+            const result = message.params?.structuredContent;
+            if (result?.settings) {
+              render(result);
+              setStatus("当前设置已加载。");
+            }
+          }
+        }, { passive: true });
+
+        testAll.addEventListener("click", () => void previewSound("all"));
+        resetAll.addEventListener("click", () => askReset("all"));
+        terminalPermissionAlert.addEventListener("change", () => void updatePreferences());
+        retryLoad.addEventListener("click", () => void loadCurrentSettings());
+        confirmYes.addEventListener("click", () => void confirmReset());
+        confirmNo.addEventListener("click", closeConfirmation);
+        void loadCurrentSettings();
+      })();
+    </script>
+  </body>
+</html>

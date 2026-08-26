@@ -1,0 +1,20 @@
+{
+  "name": "chao-plugins",
+  "interface": {
+    "displayName": "Chao Plugins"
+  },
+  "plugins": [
+    {
+      "name": "task-complete-notifier",
+      "source": {
+        "source": "local",
+        "path": "./plugins/task-complete-notifier"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

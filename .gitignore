@@ -1,0 +1,9 @@
+.idea
+logs
+target
+node_modules
+dist
+postman
+.DS_Store
+**/.DS_Store
+tests
